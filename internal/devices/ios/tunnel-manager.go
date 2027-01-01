@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	goios "github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/tunnel"
 	"github.com/mobile-next/mobilecli/internal/utils"
 	log "github.com/sirupsen/logrus"
@@ -29,6 +30,29 @@ func (tm *TunnelManager) GetTunnelManager() *tunnel.TunnelManager {
 	return tm.tunnelMgr
 }
 
+// tunnelPortsPerDevice is the gap between two devices' base ports: go-ios takes the next
+// port after the base for every tunnel it starts or retries.
+const tunnelPortsPerDevice = 100
+
+var (
+	tunnelSlots      = map[string]int{}
+	tunnelSlotsMutex sync.Mutex
+)
+
+// tunnelBasePort returns the device's own base port for its userspace tunnel listeners.
+// It stays the same for a device, however often the device is listed.
+func tunnelBasePort(udid string) int {
+	tunnelSlotsMutex.Lock()
+	defer tunnelSlotsMutex.Unlock()
+
+	slot, ok := tunnelSlots[udid]
+	if !ok {
+		slot = len(tunnelSlots)
+		tunnelSlots[udid] = slot
+	}
+	return goios.HttpApiPort() + slot*tunnelPortsPerDevice
+}
+
 func NewTunnelManager(udid string) (*TunnelManager, error) {
 	// Create secure subdirectory for pair records
 	dir := filepath.Join(os.TempDir(), "mobilecli-pairrecords")
@@ -41,8 +65,9 @@ func NewTunnelManager(udid string) (*TunnelManager, error) {
 		return nil, fmt.Errorf("failed to create pair record manager: %w", err)
 	}
 
-	// Create go-ios tunnel manager with userspace TUN enabled
-	tunnelMgr := tunnel.NewTunnelManager(pm, true)
+	// userspace TUN, bound to this device. An unfiltered manager opens a tunnel to every
+	// connected device, so two of them compete for the same ports and the same devices.
+	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, tunnelBasePort(udid))
 
 	return &TunnelManager{
 		udid:      udid,
