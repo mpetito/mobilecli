@@ -30,9 +30,13 @@ func (tm *TunnelManager) GetTunnelManager() *tunnel.TunnelManager {
 	return tm.tunnelMgr
 }
 
-// tunnelPortsPerDevice is the gap between two devices' base ports: go-ios takes the next
-// port after the base for every tunnel it starts or retries.
-const tunnelPortsPerDevice = 100
+// tunnelPortsPerDevice is how far apart two devices' base ports are. go-ios takes the next
+// port after the base for every tunnel it starts or retries and never goes back, so a device
+// whose tunnel has been started this many times moves on to its neighbour's ports. A port
+// taken there costs that one start, which go-ios retries on the next port.
+const tunnelPortsPerDevice = 20
+
+const maxPort = 65535
 
 var (
 	tunnelSlots      = map[string]int{}
@@ -40,17 +44,23 @@ var (
 )
 
 // tunnelBasePort returns the device's own base port for its userspace tunnel listeners.
-// It stays the same for a device, however often the device is listed.
-func tunnelBasePort(udid string) int {
+// It stays the same for a device, however often the device is listed. Base ports are not
+// handed back, so it fails once the daemon has seen more devices than fit below maxPort:
+// 271 with go-ios's default port.
+func tunnelBasePort(udid string) (int, error) {
 	tunnelSlotsMutex.Lock()
 	defer tunnelSlotsMutex.Unlock()
 
-	slot, ok := tunnelSlots[udid]
-	if !ok {
+	slot, known := tunnelSlots[udid]
+	if !known {
 		slot = len(tunnelSlots)
-		tunnelSlots[udid] = slot
 	}
-	return goios.HttpApiPort() + slot*tunnelPortsPerDevice
+	base := goios.HttpApiPort() + slot*tunnelPortsPerDevice
+	if base+tunnelPortsPerDevice > maxPort {
+		return 0, fmt.Errorf("no tunnel ports left for device %s: its ports would start at %d", udid, base)
+	}
+	tunnelSlots[udid] = slot
+	return base, nil
 }
 
 func NewTunnelManager(udid string) (*TunnelManager, error) {
@@ -65,9 +75,14 @@ func NewTunnelManager(udid string) (*TunnelManager, error) {
 		return nil, fmt.Errorf("failed to create pair record manager: %w", err)
 	}
 
+	basePort, err := tunnelBasePort(udid)
+	if err != nil {
+		return nil, err
+	}
+
 	// userspace TUN, bound to this device. An unfiltered manager opens a tunnel to every
 	// connected device, so two of them compete for the same ports and the same devices.
-	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, tunnelBasePort(udid))
+	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, basePort)
 
 	return &TunnelManager{
 		udid:      udid,
