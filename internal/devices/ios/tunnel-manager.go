@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	goios "github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/tunnel"
 	"github.com/mobile-next/mobilecli/internal/utils"
 	log "github.com/sirupsen/logrus"
@@ -43,9 +42,9 @@ func NewTunnelManager(udid string) (*TunnelManager, error) {
 	}
 
 	// userspace TUN, bound to this device. An unfiltered manager opens a tunnel to every
-	// connected device, so two of them compete for the same devices. Every manager counts
-	// its ports from the same base: go-ios takes a free port when the one it wants is held.
-	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, goios.HttpApiPort())
+	// connected device, so two of them compete for the same devices and ports. Without a
+	// base port (0) the OS picks each tunnel's port, so the managers cannot take each other's.
+	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, 0)
 
 	return &TunnelManager{
 		udid:      udid,
