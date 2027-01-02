@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	goios "github.com/danielpaulus/go-ios/ios"
 	"github.com/danielpaulus/go-ios/ios/tunnel"
 	"github.com/mobile-next/mobilecli/internal/utils"
 	log "github.com/sirupsen/logrus"
@@ -41,8 +42,10 @@ func NewTunnelManager(udid string) (*TunnelManager, error) {
 		return nil, fmt.Errorf("failed to create pair record manager: %w", err)
 	}
 
-	// Create go-ios tunnel manager with userspace TUN enabled
-	tunnelMgr := tunnel.NewTunnelManager(pm, true)
+	// userspace TUN, bound to this device. An unfiltered manager opens a tunnel to every
+	// connected device, so two of them compete for the same devices. Every manager counts
+	// its ports from the same base: go-ios takes a free port when the one it wants is held.
+	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, goios.HttpApiPort())
 
 	return &TunnelManager{
 		udid:      udid,
