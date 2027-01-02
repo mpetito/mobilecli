@@ -41,8 +41,10 @@ func NewTunnelManager(udid string) (*TunnelManager, error) {
 		return nil, fmt.Errorf("failed to create pair record manager: %w", err)
 	}
 
-	// Create go-ios tunnel manager with userspace TUN enabled
-	tunnelMgr := tunnel.NewTunnelManager(pm, true)
+	// userspace TUN, bound to this device. An unfiltered manager opens a tunnel to every
+	// connected device, so two of them compete for the same devices and ports. Without a
+	// base port (0) the OS picks each tunnel's port, so the managers cannot take each other's.
+	tunnelMgr := tunnel.NewTunnelManagerForDevice(pm, true, udid, 0)
 
 	return &TunnelManager{
 		udid:      udid,
